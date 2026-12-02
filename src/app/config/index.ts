@@ -26,6 +26,8 @@ export default {
   cloudinary_api_key: process.env.CLOUDINARY_API_KEY,
   cloudinary_api_secret: process.env.CLOUDINARY_API_SECRET,
   sender_email: process.env.SENDER_EMAIL,
+  // inbox that receives Contact Us messages (falls back to the sender account)
+  contact_us_email: process.env.CONTACT_US_EMAIL || process.env.SENDER_EMAIL,
   sender_app_password: process.env.SENDER_APP_PASS,
   aamarpay_store_id: process.env.AAMARPAY_STORE_ID,
   aamarpay_signature_id: process.env.AAMARPAY_SIGNATURE_ID,

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { multerUpload } from '../../config/multer.config';
-import auth from '../../middleware/auth';
+import auth, { optionalAuth } from '../../middleware/auth';
 import validateImageFileRequest from '../../middleware/validateImageFileRequest';
 import validateRequest from '../../middleware/validateRequest';
 import { ImageFileValidationSchema } from '../../zod/image.validation';
@@ -30,7 +30,8 @@ router.patch(
 router.get('/me', auth(false, 'ADMIN', 'USER'), UserController.getMe);
 
 // Any user accessable (without login also)
-router.get('/:id', UserController.getSingleUser);
+// public profile; optionalAuth lets the owner/admins/verified members see more
+router.get('/:id', optionalAuth, UserController.getSingleUser);
 
 router.patch(
   '/update-me',

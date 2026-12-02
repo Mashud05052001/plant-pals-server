@@ -8,6 +8,7 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import { Payment } from './payment.model';
 import { User } from '../user/user.model';
+import { nextVerificationEnd } from '../../utils/verification';
 
 const convertObjectId = (str: string) => new Types.ObjectId(str);
 
@@ -67,6 +68,8 @@ const confirmationPayment = catchAsync(async (req, res) => {
   if (paymentRecord && paymentVerification?.pay_status === 'Successful') {
     const userId = paymentRecord.user.toString();
 
+    // renewing early adds a month to the current end date
+    const payingUser = await User.findById(userId).select('verifiedValidity');
     const session = await mongoose.startSession();
     try {
       session.startTransaction();
@@ -79,9 +82,7 @@ const confirmationPayment = catchAsync(async (req, res) => {
         userId,
         {
           isVerified: true,
-          verifiedValidity: new Date(
-            new Date().setMonth(new Date().getMonth() + 1),
-          ),
+          verifiedValidity: nextVerificationEnd(payingUser?.verifiedValidity),
         },
         { new: true },
       ).session(session);

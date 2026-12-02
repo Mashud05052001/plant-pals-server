@@ -19,7 +19,7 @@ const createPost = catchAsync(async (req, res) => {
 });
 
 const getAllPosts = catchAsync(async (req, res) => {
-  const result = await PostService.getAllPosts(req?.query);
+  const result = await PostService.getAllPosts(req?.query, req?.dbUser);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
@@ -29,7 +29,7 @@ const getAllPosts = catchAsync(async (req, res) => {
 });
 
 const getSinglePost = catchAsync(async (req, res) => {
-  const result = await PostService.getSinglePost(req.params?.id);
+  const result = await PostService.getSinglePost(req.params?.id, req?.dbUser);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

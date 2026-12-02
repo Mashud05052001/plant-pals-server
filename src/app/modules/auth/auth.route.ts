@@ -5,6 +5,7 @@ import validateRequest, {
   validateRequestCookies,
 } from '../../middleware/validateRequest';
 import { AuthValidation } from './auth.validation';
+import { rateLimit } from '../../middleware/rateLimit';
 
 const router = Router();
 
@@ -64,6 +65,12 @@ router.post(
 
 router.post(
   '/send-contact-email',
+  // at most 5 contact messages per visitor per hour (anti-spam)
+  rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 5,
+    message: 'Too many messages sent. Please try again later.',
+  }),
   validateRequest(AuthValidation.sendEmailValidationSchem),
   AuthController.sendContactEmail,
 );

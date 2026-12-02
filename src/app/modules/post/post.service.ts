@@ -8,6 +8,7 @@ import { TUserResponse } from '../user/user.interface';
 import { User } from '../user/user.model';
 import { TCreatePost, TUpdatePost, TVoatingPayload } from './post.interface';
 import { Post } from './post.model';
+import { canSeePremium } from '../../utils/verification';
 
 // author fields that are safe to show on public post endpoints (no email)
 export const PUBLIC_AUTHOR_FIELDS =
@@ -64,13 +65,20 @@ const createPost = async (
 Requirements: 
   
 */
-const getAllPosts = async (query: Record<string, unknown>) => {
+const getAllPosts = async (
+  query: Record<string, unknown>,
+  viewer?: TUserResponse,
+) => {
   const fieldsQuery = query?.fields as string | undefined;
 
   const shouldPopulate = !(
     fieldsQuery && fieldsQuery.includes('gallery_images')
   );
-  const baseQuery = Post.find();
+  // Premium posts (and their gallery images) are only listed for verified
+  // members and admins. Everyone else never receives them, whatever they ask.
+  const baseQuery = Post.find(
+    canSeePremium(viewer) ? {} : { isPremium: { $ne: true } },
+  );
 
   if (shouldPopulate) {
     baseQuery
@@ -102,7 +110,10 @@ const getAllPosts = async (query: Record<string, unknown>) => {
   };
 };
 
-const getSinglePost = async (postId: string) => {
+export const PREMIUM_LOCKED_MESSAGE =
+  'This is a premium post. Get verified to read it.';
+
+const getSinglePost = async (postId: string, viewer?: TUserResponse) => {
   const result = await Post.findById(postId)
     .populate('category')
     .populate({ path: 'user', select: PUBLIC_AUTHOR_FIELDS });
@@ -112,6 +123,13 @@ const getSinglePost = async (postId: string) => {
       httpStatus.NOT_FOUND,
       'This post is not found or deleted',
     );
+  }
+  // premium: only verified members, admins and the author may read it
+  const authorId = (result.user as unknown as { _id?: unknown })?._id;
+  const isAuthor =
+    !!viewer && !!authorId && String(authorId) === String(viewer._id);
+  if (result.isPremium && !isAuthor && !canSeePremium(viewer)) {
+    throw new AppError(httpStatus.FORBIDDEN, PREMIUM_LOCKED_MESSAGE);
   }
   return result;
 };
@@ -210,6 +228,10 @@ const manageVoating = async (
   }
   if (requestUserId === post?.user.toString()) {
     throw new AppError(httpStatus.BAD_REQUEST, 'You cannot upvote your post');
+  }
+  // the vote response contains the post, so premium rules apply here too
+  if (post.isPremium && !canSeePremium(dbUser)) {
+    throw new AppError(httpStatus.FORBIDDEN, PREMIUM_LOCKED_MESSAGE);
   }
 
   const isUserAlreadyVoteBefore = post.voatingUsers?.find(

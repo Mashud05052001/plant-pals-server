@@ -91,18 +91,21 @@ const sendEmailValidationSchem = z.object({
   body: z.object({
     userName: z
       .string()
-      .min(3, { message: '*Name must be at least 3 characters' }),
+      .trim()
+      .min(3, { message: '*Name must be at least 3 characters' })
+      .max(100, { message: '*Name is too long' }),
     userEmail: z
       .string()
       .email('Invalid email format')
-      .nonempty('User email is required'),
-    sendToEmail: z
-      .string()
-      .email('Invalid email format')
-      .nonempty('Recipient email is required'),
+      .max(200, { message: '*Email is too long' }),
+    // NOTE: no recipient field. The server always sends contact messages to
+    // its own inbox (CONTACT_US_EMAIL), so this form cannot be used to send
+    // emails to arbitrary addresses. Any `sendToEmail` sent is ignored.
     message: z
       .string()
-      .min(3, { message: '*Message must be at least 5 characters' }),
+      .trim()
+      .min(3, { message: '*Message must be at least 3 characters' })
+      .max(3000, { message: '*Message is too long (max 3000 characters)' }),
   }),
 });
 

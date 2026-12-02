@@ -11,6 +11,7 @@ import { TUpdateUserData, TUserResponse } from './user.interface';
 import { User } from './user.model';
 import moment from 'moment';
 import { Payment } from '../payment/payment.model';
+import { canSeePremium } from '../../utils/verification';
 
 // ADMIN Only
 const getAllUsers = async (query: Record<string, unknown>) => {
@@ -188,12 +189,27 @@ const getAdminDashboardData = async (year: number = moment().year()) => {
   return dashboardData;
 };
 
+// Fields of other people that are safe to show (never email)
+const PUBLIC_USER_FIELDS = '_id name profilePicture isVerified role';
+
 // Any user & admin can visit another user profile & show
-const getSingleUser = async (userId: string) => {
+const getSingleUser = async (userId: string, viewer?: TUserResponse) => {
+  const isSelf = !!viewer && String(viewer._id) === String(userId);
+  const isAdmin = viewer?.role === 'ADMIN';
+  // email and account internals are private: only the owner and admins see email
+  const hiddenFields = [
+    '-favouritePosts',
+    '-changePasswordAt',
+    '-verifiedValidity',
+    ...(isSelf || isAdmin ? [] : ['-email']),
+  ].join(' ');
+
   const userInfo = await User.findById(userId)
-    .select('-favouritePosts')
+    .select(hiddenFields)
     .populate({
       path: 'myPosts',
+      // premium posts only for the owner, admins and active verified members
+      match: isSelf || canSeePremium(viewer) ? {} : { isPremium: { $ne: true } },
       populate: {
         path: 'category',
       },
@@ -224,6 +240,22 @@ const getMe = async (dbUser: TUserResponse, query: Record<string, unknown>) => {
           populate: {
             path: 'category',
           },
+          options: { sort: { createdAt: -1 } },
+        };
+      }
+      if (field === 'following' || field === 'followers') {
+        // other people: public fields only (no email)
+        return {
+          path: field,
+          select: PUBLIC_USER_FIELDS,
+          options: { sort: { createdAt: -1 } },
+        };
+      }
+      if (field === 'favouritePosts') {
+        // premium favourites disappear once the verified month ends
+        return {
+          path: field,
+          match: canSeePremium(dbUser) ? {} : { isPremium: { $ne: true } },
           options: { sort: { createdAt: -1 } },
         };
       }

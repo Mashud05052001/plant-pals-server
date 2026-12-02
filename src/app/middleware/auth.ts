@@ -5,6 +5,7 @@ import { jwtHelper, PASSWORD_CHANGED_MESSAGE } from '../utils/jwtToken';
 import catchAsync from '../utils/catchAsync';
 import { TUserRoles } from '../modules/user/user.interface';
 import { User } from '../modules/user/user.model';
+import { expireVerificationIfNeeded } from '../utils/verification';
 
 /* AUTH Middleware
 1. Check token existancy
@@ -46,11 +47,45 @@ const auth = (userWithPassword: boolean, ...requiredRoles: TUserRoles[]) => {
     ) {
       throw new AppError(httpStatus.UNAUTHORIZED, PASSWORD_CHANGED_MESSAGE);
     }
+    // switch off the verified badge once the paid month has ended
+    await expireVerificationIfNeeded(user);
 
     req.user = decoded;
     req.dbUser = user;
     next();
   });
 };
+
+/*
+  For public routes: if a valid token is sent, attach the user (req.dbUser) so
+  the route can personalise the response (e.g. show premium posts to verified
+  members). Without a token - or with an invalid/expired one - the request
+  simply continues as an anonymous visitor.
+*/
+export const optionalAuth = catchAsync(
+  async (req: Request, _res: Response, next: NextFunction) => {
+    const token = (req?.headers?.authorization as string)?.split(' ')[1];
+    if (!token) return next();
+    try {
+      const decoded = jwtHelper.verifyAccessToken(token);
+      const user = await User.findUser(decoded?.email, false);
+      if (
+        user &&
+        decoded.role === user.role &&
+        !jwtHelper.isJwtIssueBeforePasswordChange(
+          decoded.iat,
+          user.changePasswordAt,
+        )
+      ) {
+        await expireVerificationIfNeeded(user);
+        req.user = decoded;
+        req.dbUser = user;
+      }
+    } catch {
+      // invalid token -> treat as anonymous visitor
+    }
+    next();
+  },
+);
 
 export default auth;

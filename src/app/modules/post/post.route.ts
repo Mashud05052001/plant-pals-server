@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import auth from '../../middleware/auth';
+import auth, { optionalAuth } from '../../middleware/auth';
 import { multerUpload } from '../../config/multer.config';
 import validateRequest from '../../middleware/validateRequest';
 import { parseBody } from '../../middleware/bodyParser';
@@ -23,9 +23,10 @@ router.post(
   PostController.createPost,
 );
 
-router.get('/', PostController.getAllPosts);
+// optionalAuth: logged-in verified members/admins also get premium posts
+router.get('/', optionalAuth, PostController.getAllPosts);
 
-router.get('/:id', PostController.getSinglePost);
+router.get('/:id', optionalAuth, PostController.getSinglePost);
 
 router.patch(
   '/:id',

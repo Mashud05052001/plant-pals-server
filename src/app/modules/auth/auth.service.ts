@@ -279,17 +279,38 @@ const resetPassword = async (payload: TResetPassword) => {
   return 'Password reset successful. Please login to continue';
 };
 
+// Escape user text before putting it into the email's HTML
+const escapeHtml = (value: string) =>
+  String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const sendContactEmail = async (payload: TSendContactEmail) => {
-  const { message, sendToEmail, userEmail, userName } = payload;
-  const html = generateSendContactEmail(userName, userEmail, message);
+  const { message, userEmail, userName } = payload;
+  const recipient = config.contact_us_email;
+  if (!recipient) {
+    throw new AppError(
+      httpStatus.SERVICE_UNAVAILABLE,
+      'Contact form is not available right now.',
+    );
+  }
+  const html = generateSendContactEmail(
+    escapeHtml(userName),
+    escapeHtml(userEmail),
+    escapeHtml(message).replace(/\n/g, '<br>'),
+  );
+  // Always delivered to OUR inbox; the visitor's address is only the reply-to.
   await EmailHelper.sendEmail(
-    sendToEmail,
+    recipient,
     html,
     'normal',
     userEmail,
     'PlantPals Contact Us',
   );
-  return 'Email send successfull';
+  return 'Email sent successfully';
 };
 
 export const AuthService = {

@@ -38,7 +38,7 @@ const getAdminDashboardData = catchAsync(async (req, res) => {
 
 // Any Person can access
 const getSingleUser = catchAsync(async (req, res) => {
-  const result = await UserService.getSingleUser(req?.params?.id);
+  const result = await UserService.getSingleUser(req?.params?.id, req?.dbUser);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
