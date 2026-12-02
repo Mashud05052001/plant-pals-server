@@ -16,14 +16,18 @@ class QueryBuilder<T> {
   search(searchableFields: string[], sortFields: string = '') {
     const searchTerm = this.query?.searchTerm;
     if (searchTerm) {
+      // treat the visitor's text literally (no regex tricks / slow patterns)
+      const safeTerm = String(searchTerm)
+        .slice(0, 100)
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const searchCondition = searchableFields.map((field) => ({
-        [field]: { $regex: searchTerm, $options: 'i' },
+        [field]: { $regex: safeTerm, $options: 'i' },
       }));
-      this.modelQuery = this.modelQuery
-        .find({
-          $or: searchCondition,
-        })
-        .sort(sortFields);
+      this.modelQuery = this.modelQuery.find({
+        $or: searchCondition,
+      });
+      // sorting with an empty string throws in mongoose, so only when given
+      if (sortFields) this.modelQuery = this.modelQuery.sort(sortFields);
     }
     return this;
   }
@@ -81,7 +85,8 @@ class QueryBuilder<T> {
           $in: value.includes(',') ? value.split(',') : [value],
         };
       }
-      this.modelQuery = this.modelQuery.find(query).sort(sortFields);
+      this.modelQuery = this.modelQuery.find(query);
+      if (sortFields) this.modelQuery = this.modelQuery.sort(sortFields);
     }
     return this;
   }
@@ -137,13 +142,14 @@ class QueryBuilder<T> {
   async countTotal() {
     const totalQueries = this.modelQuery.getFilter();
     const totalData = await this.modelQuery.model.countDocuments(totalQueries);
-    let limit = this.query?.limit
+    const pageSize = this.query?.limit
       ? Number(this.query.limit)
       : Number(defaultLimit);
-    limit = totalData < limit ? totalData : limit;
+    const limit = Math.min(totalData, pageSize);
     const page = this.query?.page ? Number(this.query?.page) : 1;
-    const skip = (page - 1) * limit;
-    const totalPage = Math.ceil(totalData / limit);
+    const skip = (page - 1) * pageSize;
+    // at least 1 page, and never NaN when there are no results
+    const totalPage = Math.max(1, Math.ceil(totalData / pageSize));
     return {
       totalData,
       limit,

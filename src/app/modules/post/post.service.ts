@@ -147,7 +147,7 @@ const updatePost = async (
     );
   }
   if (post?.user.toString() !== dbUser?._id.toString()) {
-    throw new AppError(httpStatus.FORBIDDEN, "You cann't change others post");
+    throw new AppError(httpStatus.FORBIDDEN, "You can't edit someone else's post");
   }
   const result = await Post.findByIdAndUpdate(id, payload, { new: true });
   return result;
@@ -171,7 +171,7 @@ const deletePost = async (dbUser: TUserResponse, postId: string) => {
     dbUser.role === 'USER' &&
     post?.user.toString() !== dbUser?._id.toString()
   ) {
-    throw new AppError(httpStatus.FORBIDDEN, "You cann't delete others post");
+    throw new AppError(httpStatus.FORBIDDEN, "You can't delete someone else's post");
   }
   const session = await mongoose.startSession();
 
@@ -242,7 +242,7 @@ const manageVoating = async (
     const previousVoteOn =
       isUserAlreadyVoteBefore.value === 1 ? 'Upvote' : 'Downvote';
     throw new Error(
-      `You have already ${previousVoteOn} this post. You cann't modify it.`,
+      `You have already ${previousVoteOn.toLowerCase()}d this post. Votes can't be changed.`,
     );
   }
 

@@ -19,7 +19,7 @@ const getAllCategories = catchAsync(async (req, res) => {
     success: true,
     statusCode: httpStatus.OK,
     data: result,
-    message: 'Categories retrived successfully',
+    message: 'Categories retrieved successfully',
   });
 });
 

@@ -28,7 +28,7 @@ export const initiatePayment = async (
   dbUser: TUserResponse,
   paymentId: string,
 ) => {
-  const { totalAmount, customerPhone, cancleUrl } = payload;
+  const { totalAmount, customerPhone } = payload;
   const customerName = dbUser?.name,
     customerEmail = dbUser?.email,
     userId = dbUser?._id;
@@ -43,10 +43,12 @@ export const initiatePayment = async (
   const timestamp = Date.now();
   const randomValue = Math.random().toString(36).substring(2, 8);
   const transactionId = `T-${userName}${randomValue}:${timestamp}`.trim();
-  const successUrl = `${config.backend_api}/payment/success?transactionId=${transactionId}&paymentId=${paymentId}&userId=${userId}`;
-  const failedUrl = `${config.backend_api}/payment/failed?transactionId=${transactionId}&paymentId=${paymentId}`;
-  // const cancel_url = `${cancleUrl}&paymentId=${paymentId}`;
-  const cancel_url = cancleUrl;
+  const tx = encodeURIComponent(transactionId);
+  const successUrl = `${config.backend_api}/payment/success?transactionId=${tx}&paymentId=${paymentId}&userId=${userId}`;
+  const failedUrl = `${config.backend_api}/payment/failed?transactionId=${tx}&paymentId=${paymentId}`;
+  // Cancel goes through our server first, so the unfinished payment record is
+  // removed before the visitor is sent back to the site.
+  const cancel_url = `${config.backend_api}/payment/cancel?paymentId=${paymentId}`;
   const paymentData = {
     store_id: storeId,
     signature_key: signatureKey,

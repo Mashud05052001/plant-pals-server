@@ -90,7 +90,7 @@ const sendContactEmail = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Email send successfully',
+    message: 'Email sent successfully',
     data: result,
   });
 });

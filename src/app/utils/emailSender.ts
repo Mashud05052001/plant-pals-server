@@ -26,7 +26,8 @@ const sendEmail = async (
       from: `Plant-Pals ${config.sender_email}`,
       to,
       subject,
-      text: 'Reset your password withen 10 minutes',
+      // plain-text fallback for mail apps that don't show HTML
+      text: subject,
       priority,
       replyTo,
       html,

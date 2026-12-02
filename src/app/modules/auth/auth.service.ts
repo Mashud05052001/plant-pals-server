@@ -242,7 +242,7 @@ const forgetPassword = async (payload: TForgetPassword) => {
     'high',
     config.sender_email,
   );
-  return 'Password reset request send successfully';
+  return 'Password reset code sent successfully';
 };
 
 const checkResetCode = async (payload: TCheckResetCode) => {

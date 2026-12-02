@@ -16,6 +16,9 @@ router.post(
 
 router.post('/success', PaymentService.confirmationPayment);
 router.post('/failed', PaymentService.confirmationPayment);
+// gateway "Cancel" button (may arrive as GET or POST)
+router.get('/cancel', PaymentService.paymentCancelled);
+router.post('/cancel', PaymentService.paymentCancelled);
 
 router.get('/', auth(false, 'ADMIN'), PaymentService.getAllPayments);
 

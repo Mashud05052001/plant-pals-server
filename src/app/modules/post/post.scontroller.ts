@@ -66,7 +66,7 @@ const manageVoating = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Voating done',
+    message: 'Vote saved',
     data: result,
   });
 });

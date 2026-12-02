@@ -15,14 +15,22 @@ import { canSeePremium } from '../../utils/verification';
 
 // ADMIN Only
 const getAllUsers = async (query: Record<string, unknown>) => {
+  // page size: default 10, at most 50 per request
+  const safeQuery = {
+    ...query,
+    limit: Math.min(Number(query?.limit) || 10, 50),
+    page: Math.max(Number(query?.page) || 1, 1),
+  };
   const usersQuery = new QueryBuilder(
-    User.find().select('name email role profilePicture isVerified'),
-    query,
+    User.find()
+      .select('name email role profilePicture isVerified createdAt')
+      .sort('-createdAt'),
+    safeQuery,
   )
-    .paginate()
-    .search(['name email'], '-createdAt')
-    .filter('-createdAt')
-    .sort();
+    .search(['name', 'email'])
+    .filter()
+    .sort()
+    .paginate();
 
   const result = await usersQuery.modelQuery;
   const meta = await usersQuery.countTotal();
@@ -42,7 +50,7 @@ const updateUserRole = async (decodedUser: TJwtPayload, userId: string) => {
   if (userExist.email === config.admin_email) {
     throw new AppError(
       httpStatus.NOT_ACCEPTABLE,
-      'Connot modify the role of Super-Admin',
+      "The Super-Admin's role can't be changed",
     );
   }
   if (decodedUser.email === userExist.email) {
@@ -385,15 +393,57 @@ const deleteUser = async (dbUser: TUserResponse, userId: string) => {
   if (userExist.email === config.admin_email) {
     throw new AppError(
       httpStatus.NOT_ACCEPTABLE,
-      'Cannot deleted the Super-Admin ID',
+      'The Super-Admin account cannot be deleted',
     );
   }
   if (dbUser?.role === 'USER' && dbUser?._id.toString() !== userId) {
-    throw new AppError(httpStatus.UNAUTHORIZED, "You cann't delete other user");
+    throw new AppError(httpStatus.UNAUTHORIZED, "You can't delete another user");
   }
+  const userObjectId = new mongoose.Types.ObjectId(userId);
   const session = await mongoose.startSession();
   try {
     session.startTransaction();
+
+    // --- clean up everything that points at this user or their posts ---
+    const userPostIds = (
+      await Post.find({ user: userObjectId }).select('_id').session(session)
+    ).map((p) => p._id);
+    const userCommentIds = (
+      await Comments.find({ user: userObjectId }).select('_id').session(session)
+    ).map((c) => c._id);
+
+    // other people's comments on this user's posts
+    await Comments.deleteMany({ post: { $in: userPostIds } }, { session });
+    // this user's posts disappear from everyone's favourites
+    await User.updateMany(
+      { favouritePosts: { $in: userPostIds } },
+      { $pull: { favouritePosts: { $in: userPostIds } } },
+      { session },
+    );
+    // this user's comments are removed from other posts' comment lists
+    await Post.updateMany(
+      { comments: { $in: userCommentIds } },
+      { $pull: { comments: { $in: userCommentIds } } },
+      { session },
+    );
+    // take back this user's votes (and fix the counters)
+    const votedPosts = await Post.find({ 'voatingUsers.user': userObjectId })
+      .select('voatingUsers')
+      .session(session);
+    for (const post of votedPosts) {
+      const vote = post.voatingUsers?.find(
+        (v) => String(v.user) === String(userObjectId),
+      );
+      await Post.updateOne(
+        { _id: post._id },
+        {
+          $pull: { voatingUsers: { user: userObjectId } },
+          $inc: { [vote?.value === 1 ? 'upvote' : 'downvote']: -1 },
+        },
+        { session },
+      );
+    }
+
     await User.findByIdAndDelete(userId, { session, new: true });
     await User.updateMany(
       { following: userId },

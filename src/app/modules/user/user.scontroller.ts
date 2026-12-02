@@ -11,7 +11,7 @@ const getAllUsers = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'All users retrived successfully',
+    message: 'All users retrieved successfully',
     data: result,
   });
 });
@@ -31,7 +31,7 @@ const getAdminDashboardData = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Dashboard record retrived successfully',
+    message: 'Dashboard record retrieved successfully',
     data: result,
   });
 });
@@ -42,7 +42,7 @@ const getSingleUser = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'User retrived successfully',
+    message: 'User retrieved successfully',
     data: result,
   });
 });
@@ -53,7 +53,7 @@ const getMe = catchAsync(async (req, res) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'User retrived successfully',
+    message: 'User retrieved successfully',
     data: result,
   });
 });

@@ -9,6 +9,7 @@ import sendResponse from '../../utils/sendResponse';
 import { Payment } from './payment.model';
 import { User } from '../user/user.model';
 import { nextVerificationEnd } from '../../utils/verification';
+import config from '../../config';
 
 const convertObjectId = (str: string) => new Types.ObjectId(str);
 
@@ -16,7 +17,34 @@ const convertObjectId = (str: string) => new Types.ObjectId(str);
 // cannot send a smaller totalAmount and still get verified.
 export const VERIFICATION_FEE = 5;
 
+// Unpaid checkouts older than this were abandoned (tab closed etc.)
+const ABANDONED_AFTER_MS = 60 * 60 * 1000;
+
+// Removes unpaid payment records nobody finished. Runs whenever a payment is
+// started or an admin opens the payments list, so no scheduled job is needed.
+const cleanupAbandonedPayments = () =>
+  Payment.deleteMany({
+    isPaid: false,
+    createdAt: { $lt: new Date(Date.now() - ABANDONED_AFTER_MS) },
+  });
+
+const escapeHtml = (value: string) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Where to send visitors back to after cancelling (first FRONTEND_URL entry)
+const frontendBaseUrl = () =>
+  (config.frontend_url || 'https://plant-pals-client.vercel.app')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+
 const createPayment = catchAsync(async (req, res) => {
+  await cleanupAbandonedPayments();
   const payload = req?.body as TInitiatePayment;
   payload.totalAmount = VERIFICATION_FEE;
   const dbUser = req?.dbUser;
@@ -29,16 +57,23 @@ const createPayment = catchAsync(async (req, res) => {
 
   const paymentInfo = await Payment.create(paymentData);
 
-  const result = await initiatePayment(
-    req?.body,
-    dbUser,
-    paymentInfo?._id.toString(),
-  );
+  let result: string;
+  try {
+    result = await initiatePayment(
+      req?.body,
+      dbUser,
+      paymentInfo?._id.toString(),
+    );
+  } catch (error) {
+    // the gateway refused: don't leave an unpaid record behind
+    await Payment.findByIdAndDelete(paymentInfo?._id);
+    throw error;
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Initiate payment successfully',
+    message: 'Payment started successfully',
     data: result,
   });
 });
@@ -89,9 +124,10 @@ const confirmationPayment = catchAsync(async (req, res) => {
 
       await session.commitTransaction();
       await session.endSession();
-      message = 'Successfully Paid';
+      message = 'Successful';
       className = 'successfull';
-      description = `Thank you for your payment.<br>Your transaction has been completed successfully.<br>TransactionId: ${transactionId}`;
+      // transactionId comes from the URL: escape it before putting it in HTML
+      description = `Thank you! You are now a verified member.<br>Transaction ID: ${escapeHtml(transactionId)}`;
       icon = '&#10003;';
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
     } catch (error) {
@@ -115,35 +151,40 @@ const confirmationPayment = catchAsync(async (req, res) => {
       'Unfortunately, your payment could not be processed. Please try again or contact support.';
     icon = '&#10060;';
   }
-  templete = templete
-    .replace('{{status}}', message)
-    .replace('{{dynamicClass}}', className)
-    .replace('{{description}}', description)
-    .replace('{{icon}}', icon);
+  // fill every placeholder (each may appear more than once)
+  const values: Record<string, string> = {
+    status: message,
+    dynamicClass: className,
+    description,
+    icon,
+    returnUrl: `${frontendBaseUrl()}/profile`,
+  };
+  templete = templete.replace(/\{\{(\w+)\}\}/g, (match, key) =>
+    key in values ? values[key] : match,
+  );
 
   res.send(templete);
 });
 
+// AamarPay "Cancel": remove the unfinished record, then return to the profile
 const paymentCancelled = catchAsync(async (req, res) => {
   const paymentId = req?.query?.paymentId as string;
-  const returnUrl = req?.query?.returnUrl as string;
-  await Payment.deleteOne({ _id: paymentId });
-  sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: 'Payment cancelled successfully',
-    data: returnUrl,
-  });
+  if (paymentId && Types.ObjectId.isValid(paymentId)) {
+    // only unpaid records can be removed this way
+    await Payment.deleteOne({ _id: paymentId, isPaid: false });
+  }
+  res.redirect(303, `${frontendBaseUrl()}/profile`);
 });
 
 const getAllPayments = catchAsync(async (req, res) => {
+  await cleanupAbandonedPayments();
   const result = await Payment.find({ isPaid: true })
     .sort('-createdAt')
     .populate('user');
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'All payments retrived successfull',
+    message: 'All payments retrieved successfully',
     data: result,
   });
 });

@@ -9,7 +9,7 @@ const handleDuplicateError = (error: { message: string }) : TErrorResponse => {
   const errorSources: TErrorSources  = [
     {
       path: '',
-      message: `${extractedMessage} is already exist`,
+      message: `${extractedMessage} already exists`,
     },
   ];
 

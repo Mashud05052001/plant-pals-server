@@ -3,19 +3,32 @@ import AppError from '../../errors/AppError';
 import { TCategory } from './category.interface';
 import { Category } from './category.model';
 import { capitalizeEveryWord } from '../../utils';
+import { Post } from '../post/post.model';
+
+// Exact, case-insensitive name match ("Art" must not match "Art & Creativity")
+const findByExactName = (name: string, excludeId?: string) => {
+  const escaped = String(name)
+    .trim()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Category.findOne({
+    name: new RegExp(`^${escaped}$`, 'i'),
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  });
+};
 
 const createCategory = async (payload: TCategory) => {
-  const prevCategories = await Category.findOne({
-    name: new RegExp(payload?.name, 'i'),
-  });
-  if (prevCategories) {
+  const name = payload?.name?.trim();
+  if (!name) {
+    throw new AppError(httpStatus.BAD_REQUEST, 'Category name is required');
+  }
+  if (await findByExactName(name)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      `${payload.name} category is already exist`,
+      `The "${name}" category already exists`,
     );
   }
 
-  const modifiedName = capitalizeEveryWord(payload?.name);
+  const modifiedName = capitalizeEveryWord(name);
 
   const result = await Category.create({
     name: modifiedName,
@@ -33,16 +46,26 @@ const updateCategory = async (id: string, payload: TCategory) => {
   if (!prevCategory) {
     throw new AppError(httpStatus.NOT_FOUND, 'This category is not found');
   }
-  if (prevCategory.name === payload.name) {
+  const newName = payload?.name?.trim();
+  if (!newName) {
+    throw new AppError(httpStatus.BAD_REQUEST, 'Category name is required');
+  }
+  if (prevCategory.name.toLowerCase() === newName.toLowerCase()) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      'Same category name is not acceptable for updating',
+      'The new name is the same as the current name',
+    );
+  }
+  if (await findByExactName(newName, id)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `The "${newName}" category already exists`,
     );
   }
   const result = await Category.findByIdAndUpdate(
     id,
     {
-      name: payload?.name,
+      name: capitalizeEveryWord(newName),
     },
     { new: true },
   );
@@ -50,12 +73,33 @@ const updateCategory = async (id: string, payload: TCategory) => {
 };
 
 const deleteCategory = async (id: string) => {
-  await Category.findByIdAndDelete(id, { new: true });
-  return 'Category Deleted successfully';
+  const category = await Category.findById(id);
+  if (!category) {
+    throw new AppError(httpStatus.NOT_FOUND, 'Category not found');
+  }
+  // never leave posts pointing at a category that no longer exists
+  const postsUsingIt = await Post.countDocuments({ category: id });
+  if (postsUsingIt > 0) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      `"${category.name}" is used by ${postsUsingIt} post${postsUsingIt === 1 ? '' : 's'}. Move or delete ${postsUsingIt === 1 ? 'that post' : 'those posts'} first, or rename the category instead.`,
+    );
+  }
+  await Category.findByIdAndDelete(id);
+  return 'Category deleted successfully';
 };
 
 const deleteAllCategories = async () => {
-  await Category.deleteMany({}, { new: true });
+  const postsWithCategory = await Post.countDocuments({
+    category: { $exists: true, $ne: null },
+  });
+  if (postsWithCategory > 0) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      `${postsWithCategory} posts still use categories. Categories in use cannot be deleted.`,
+    );
+  }
+  await Category.deleteMany({});
   return 'All categories deleted successfully';
 };
 
