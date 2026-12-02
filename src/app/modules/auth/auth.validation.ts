@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { userRolesArray } from '../user/user.constant';
 
 const registerValidationSchema = z.object({
   body: z.object({
@@ -14,13 +13,8 @@ const registerValidationSchema = z.object({
       required_error: 'User password is required',
       invalid_type_error: 'User password must be string',
     }),
-    role: z
-      .enum(userRolesArray as [string, ...string[]], {
-        required_error: 'User role is required',
-        invalid_type_error: `User role can be either 'user' or 'admin'`,
-      })
-      .default('USER')
-      .optional(),
+    // `role` is intentionally not accepted here: anyone could otherwise
+    // register as ADMIN. New accounts are always USER (see registerUser).
   }),
 });
 

@@ -70,6 +70,10 @@ const userSchema = new Schema<TUser, TUserMethods>(
       type: Date,
       select: 0,
     },
+    resetPasswordAttempts: {
+      type: Number,
+      select: 0,
+    },
   },
   {
     timestamps: true,
@@ -77,6 +81,9 @@ const userSchema = new Schema<TUser, TUserMethods>(
 );
 
 userSchema.pre('save', async function (next) {
+  // only hash when the password was set/changed; otherwise every save() re-hashes
+  // (or crashes when the password field wasn't selected)
+  if (!this.isModified('password')) return next();
   const hashedPassword = await bcryptHelper.createHashedPassword(this.password);
   this.password = hashedPassword;
   next();

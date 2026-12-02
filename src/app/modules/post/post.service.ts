@@ -9,6 +9,10 @@ import { User } from '../user/user.model';
 import { TCreatePost, TUpdatePost, TVoatingPayload } from './post.interface';
 import { Post } from './post.model';
 
+// author fields that are safe to show on public post endpoints (no email)
+export const PUBLIC_AUTHOR_FIELDS =
+  '_id name role profilePicture favouritePosts isVerified';
+
 /*
 requirements : 
 1. Post create with multiple images
@@ -76,7 +80,8 @@ const getAllPosts = async (query: Record<string, unknown>) => {
       })
       .populate({
         path: 'user',
-        select: 'name email _id role profilePicture favouritePosts isVerified',
+        // public endpoint: never expose author emails
+        select: PUBLIC_AUTHOR_FIELDS,
       });
   } else {
     query.fields = 'images';
@@ -98,7 +103,9 @@ const getAllPosts = async (query: Record<string, unknown>) => {
 };
 
 const getSinglePost = async (postId: string) => {
-  const result = await Post.findById(postId).populate('category user');
+  const result = await Post.findById(postId)
+    .populate('category')
+    .populate({ path: 'user', select: PUBLIC_AUTHOR_FIELDS });
 
   if (!result) {
     throw new AppError(
@@ -220,7 +227,8 @@ const manageVoating = async (
   const result = await Post.findByIdAndUpdate(
     postId,
     {
-      $set: { [value === 1 ? 'upvote' : 'downvote']: value },
+      // add one to the counter (it used to overwrite it with 1 / -1)
+      $inc: { [value === 1 ? 'upvote' : 'downvote']: 1 },
       $push: { voatingUsers: { user: dbUser?._id, value } },
     },
     { new: true },

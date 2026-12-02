@@ -46,6 +46,7 @@ export type TUser = {
   changePasswordAt?: Date;
   resetPasswordCode?: string;
   resetPasswordAt?: Date;
+  resetPasswordAttempts?: number;
 };
 
 export type TUpdateUserData = {

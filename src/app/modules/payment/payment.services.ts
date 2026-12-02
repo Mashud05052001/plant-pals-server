@@ -11,13 +11,17 @@ import { User } from '../user/user.model';
 
 const convertObjectId = (str: string) => new Types.ObjectId(str);
 
+// Price of the monthly "verified" badge. Set on the server so a client
+// cannot send a smaller totalAmount and still get verified.
+export const VERIFICATION_FEE = 5;
+
 const createPayment = catchAsync(async (req, res) => {
   const payload = req?.body as TInitiatePayment;
+  payload.totalAmount = VERIFICATION_FEE;
   const dbUser = req?.dbUser;
-  console.log(dbUser);
   const paymentData: TPayment = {
     user: convertObjectId(dbUser?._id.toString()),
-    amount: Number(payload?.totalAmount),
+    amount: VERIFICATION_FEE,
     userPhone: payload?.customerPhone,
     isPaid: false,
   };
@@ -42,20 +46,26 @@ const confirmationPayment = catchAsync(async (req, res) => {
   const paymentId = req?.query?.paymentId as string;
   const transactionId = req?.query?.transactionId as string;
 
-  const paymentVerification = await verifyPayment(transactionId);
+  // Look up our own payment record instead of trusting ids from the URL
+  const paymentRecord = Types.ObjectId.isValid(paymentId)
+    ? await Payment.findById(paymentId)
+    : null;
+  const paymentVerification =
+    paymentRecord && !paymentRecord.isPaid
+      ? await verifyPayment(transactionId)
+      : null;
   let message = '',
     description = '',
     className = '',
     icon = '';
-  console.log(__dirname);
   const confirmationHtmlFilePath = path.join(
     __dirname,
     '../../../../public/payment.html',
   );
   let templete = fs.readFileSync(confirmationHtmlFilePath, 'utf-8');
 
-  if (paymentVerification.pay_status === 'Successful') {
-    const userId = req?.query?.userId as string;
+  if (paymentRecord && paymentVerification?.pay_status === 'Successful') {
+    const userId = paymentRecord.user.toString();
 
     const session = await mongoose.startSession();
     try {
@@ -94,7 +104,10 @@ const confirmationPayment = catchAsync(async (req, res) => {
       icon = '&#10060;';
     }
   } else {
-    await Payment.findByIdAndDelete(paymentId);
+    // never delete a payment that was already completed (e.g. a replayed link)
+    if (paymentRecord && !paymentRecord.isPaid) {
+      await Payment.findByIdAndDelete(paymentId);
+    }
     message = 'Failed';
     className = 'failed';
     description =

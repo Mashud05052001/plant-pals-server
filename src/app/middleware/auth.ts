@@ -1,8 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import httpStatus from 'http-status';
-import { JwtPayload } from 'jsonwebtoken';
 import AppError from '../errors/AppError';
-import { jwtHelper } from '../utils/jwtToken';
+import { jwtHelper, PASSWORD_CHANGED_MESSAGE } from '../utils/jwtToken';
 import catchAsync from '../utils/catchAsync';
 import { TUserRoles } from '../modules/user/user.interface';
 import { User } from '../modules/user/user.model';
@@ -21,7 +20,7 @@ const auth = (userWithPassword: boolean, ...requiredRoles: TUserRoles[]) => {
     if (!token) {
       throw new AppError(httpStatus.UNAUTHORIZED, 'Token is missing!');
     }
-    const decoded = jwtHelper.verifyAccessToken(token) as JwtPayload;
+    const decoded = jwtHelper.verifyAccessToken(token);
 
     if (requiredRoles && !requiredRoles.includes(decoded?.role)) {
       throw new AppError(httpStatus.UNAUTHORIZED, 'You are not authorized');
@@ -38,8 +37,17 @@ const auth = (userWithPassword: boolean, ...requiredRoles: TUserRoles[]) => {
         'Authorization Failed due to invalid token',
       );
     }
+    // tokens issued before a password change are no longer valid
+    if (
+      jwtHelper.isJwtIssueBeforePasswordChange(
+        decoded.iat,
+        user.changePasswordAt,
+      )
+    ) {
+      throw new AppError(httpStatus.UNAUTHORIZED, PASSWORD_CHANGED_MESSAGE);
+    }
 
-    req.user = decoded as JwtPayload;
+    req.user = decoded;
     req.dbUser = user;
     next();
   });

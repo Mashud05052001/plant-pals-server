@@ -14,12 +14,15 @@ async function connectServer() {
     server = app.listen(PORT, () => {
       console.log(`🚀 The server is running on ${PORT} port.`);
     });
-  } catch {
-    console.log('❌ Error found in mongoose connection time');
+  } catch (error) {
+    console.log('❌ Error found in mongoose connection time', error);
   }
 }
 
 connectServer();
+
+// Vercel's Node runtime uses the exported Express app as the request handler
+export default app;
 
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error);

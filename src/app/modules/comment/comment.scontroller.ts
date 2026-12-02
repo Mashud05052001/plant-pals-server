@@ -50,7 +50,7 @@ const deleteComment = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Comment updated successfully',
+    message: 'Comment deleted successfully',
     data: result,
   });
 });

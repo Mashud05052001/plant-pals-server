@@ -6,6 +6,9 @@ import { TCreateComment, TEditComment } from './comment.interface';
 import { Comments } from './comment.model';
 import mongoose from 'mongoose';
 
+// comment author fields shown publicly (no email)
+const COMMENT_AUTHOR_FIELDS = '_id name profilePicture isVerified';
+
 const createComment = async (
   userInfo: TUserResponse,
   payload: TCreateComment,
@@ -30,7 +33,7 @@ const createComment = async (
     const result2 = await Comments.findById(result[0]._id)
       .populate({
         path: 'user',
-        select: 'name email _id profilePicture isVerified',
+        select: COMMENT_AUTHOR_FIELDS,
       })
       .session(session);
     await session.commitTransaction();
@@ -49,7 +52,7 @@ const getAllCommetsOfAPost = async (postId: string) => {
     .sort('-createdAt')
     .populate({
       path: 'user',
-      select: 'name email _id profilePicture isVerified',
+      select: COMMENT_AUTHOR_FIELDS,
     })
     .select('-__v');
   return result;

@@ -3,7 +3,11 @@ import config from '../../config';
 import AppError from '../../errors/AppError';
 import { bcryptHelper } from '../../utils/bcryptPassword';
 import { EmailHelper } from '../../utils/emailSender';
-import { jwtHelper, TJwtPayload } from '../../utils/jwtToken';
+import {
+  jwtHelper,
+  PASSWORD_CHANGED_MESSAGE,
+  TJwtPayload,
+} from '../../utils/jwtToken';
 import {
   TChangePassword,
   TCheckResetCode,
@@ -21,6 +25,86 @@ import {
 import { generateSixDigitCode } from './auth.utils';
 import { TSendContactEmail } from './auth.interface';
 
+// Reset-code protection
+const RESET_CODE_VALID_MS = 10 * 60 * 1000; // code valid for 10 minutes
+const RESET_CODE_MAX_ATTEMPTS = 5; // wrong guesses allowed per code
+const RESET_CODE_RESEND_WAIT_MS = 60 * 1000; // 1 new code per minute
+
+const buildJwtPayload = (user: {
+  _id: unknown;
+  name: string;
+  email: string;
+  role: TJwtPayload['role'];
+  profilePicture?: string;
+}): TJwtPayload => ({
+  _id: String(user._id),
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  profilePicture: user.profilePicture || '',
+});
+
+const createTokens = (payload: TJwtPayload) => ({
+  accessToken: jwtHelper.createJwtAccessToken(payload),
+  refreshToken: jwtHelper.createJwtRefreshToken(payload),
+});
+
+// Checks a reset code. A wrong code counts as an attempt; after too many
+// attempts (or after expiry) the code is removed and a new one is required.
+const verifyResetCode = async (email: string, code: string) => {
+  const user = await User.findOne({ email }).select(
+    '+password +resetPasswordCode +resetPasswordAt +resetPasswordAttempts',
+  );
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, 'This email is not found.');
+  }
+  if (!user.resetPasswordCode || !user.resetPasswordAt) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      'Invalid request. Please request a new code.',
+    );
+  }
+
+  const clearCode = () =>
+    User.findByIdAndUpdate(user._id, {
+      $unset: {
+        resetPasswordCode: 1,
+        resetPasswordAt: 1,
+        resetPasswordAttempts: 1,
+      },
+    });
+
+  const expiresAt =
+    new Date(user.resetPasswordAt).getTime() + RESET_CODE_VALID_MS;
+  if (Date.now() > expiresAt) {
+    await clearCode();
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      'The code has expired. Please request a new one.',
+    );
+  }
+
+  if (user.resetPasswordCode !== code) {
+    const attempts = (user.resetPasswordAttempts || 0) + 1;
+    if (attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      await clearCode();
+      throw new AppError(
+        httpStatus.TOO_MANY_REQUESTS,
+        'Too many wrong attempts. Please request a new code.',
+      );
+    }
+    await User.findByIdAndUpdate(user._id, {
+      resetPasswordAttempts: attempts,
+    });
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      `The code is incorrect. ${RESET_CODE_MAX_ATTEMPTS - attempts} attempt(s) left.`,
+    );
+  }
+
+  return user;
+};
+
 const registerUser = async (payload: TRegisterUser) => {
   const user = await User.findUser(payload.email, false);
   if (user) {
@@ -30,19 +114,15 @@ const registerUser = async (payload: TRegisterUser) => {
     );
   }
 
-  await User.create(payload);
-
-  const jwtPayload: TJwtPayload = {
-    name: payload?.name,
-    email: payload?.email,
+  // only take the allowed fields; a new account is always a normal user
+  const newUser = await User.create({
+    name: payload.name,
+    email: payload.email,
+    password: payload.password,
     role: 'USER',
-    profilePicture: '',
-  };
+  });
 
-  const accessToken = jwtHelper.createJwtAccessToken(jwtPayload);
-  const refreshToken = jwtHelper.createJwtRefreshToken(jwtPayload);
-
-  return { accessToken, refreshToken };
+  return createTokens(buildJwtPayload(newUser));
 };
 
 const loginUser = async (payload: TLoginUser) => {
@@ -61,16 +141,7 @@ const loginUser = async (payload: TLoginUser) => {
     throw new AppError(httpStatus.FORBIDDEN, 'Incorrect Password');
   }
 
-  const jwtPayload: TJwtPayload = {
-    name: user?.name,
-    email: user?.email,
-    role: user?.role,
-    profilePicture: user?.profilePicture || '',
-  };
-  const accessToken = jwtHelper.createJwtAccessToken(jwtPayload);
-  const refreshToken = jwtHelper?.createJwtRefreshToken(jwtPayload);
-
-  return { accessToken, refreshToken };
+  return createTokens(buildJwtPayload(user));
 };
 
 const changePassword = async (
@@ -99,13 +170,19 @@ const changePassword = async (
 
   user.password = hashedNewPassword;
 
-  await User.findOneAndUpdate(
+  // Recording the change time invalidates every token issued before it,
+  // which logs the account out on all other devices.
+  const updatedUser = await User.findOneAndUpdate(
     { email: jwtUser?.email },
-    { password: hashedNewPassword },
+    { password: hashedNewPassword, changePasswordAt: new Date() },
     { new: true },
   );
+  if (!updatedUser) {
+    throw new AppError(httpStatus.NOT_FOUND, 'This user is not found !');
+  }
 
-  return 'Password changed successfully';
+  // fresh tokens so the device that changed the password stays logged in
+  return createTokens(buildJwtPayload(updatedUser));
 };
 
 const accessToken = async (refreshToken: string) => {
@@ -115,32 +192,44 @@ const accessToken = async (refreshToken: string) => {
   if (!user) {
     throw new AppError(httpStatus.NOT_FOUND, 'This user is not found !');
   }
+  if (
+    jwtHelper.isJwtIssueBeforePasswordChange(
+      decodedData.iat,
+      user.changePasswordAt,
+    )
+  ) {
+    throw new AppError(httpStatus.UNAUTHORIZED, PASSWORD_CHANGED_MESSAGE);
+  }
 
-  const jwtPayload: TJwtPayload = {
-    name: user?.name,
-    email: user?.email,
-    role: user?.role,
-    profilePicture: user?.profilePicture || '',
-  };
-  const accessToken = jwtHelper.createJwtAccessToken(jwtPayload);
-
-  return accessToken;
+  return jwtHelper.createJwtAccessToken(buildJwtPayload(user));
 };
 
 const forgetPassword = async (payload: TForgetPassword) => {
   const user = await User.findOne({
     email: payload.email,
-  });
+  }).select('+resetPasswordAt');
   if (!user) {
     throw new AppError(
       httpStatus.NOT_FOUND,
       'This email is not registered yet. Please signup.',
     );
   }
+  // stop code spamming / re-rolling the code to get more guesses
+  if (
+    user.resetPasswordAt &&
+    Date.now() - new Date(user.resetPasswordAt).getTime() <
+      RESET_CODE_RESEND_WAIT_MS
+  ) {
+    throw new AppError(
+      httpStatus.TOO_MANY_REQUESTS,
+      'A code was just sent. Please wait a minute before requesting another.',
+    );
+  }
   const sixDigitCode = generateSixDigitCode();
   await User.findByIdAndUpdate(user?._id, {
     resetPasswordCode: sixDigitCode,
     resetPasswordAt: new Date(),
+    resetPasswordAttempts: 0,
   });
   const passwordResetHtml = generatePasswordResetEmail(
     user?.name,
@@ -157,73 +246,12 @@ const forgetPassword = async (payload: TForgetPassword) => {
 };
 
 const checkResetCode = async (payload: TCheckResetCode) => {
-  const user = await User.findOne({ email: payload.email }).select(
-    '+resetPasswordCode +resetPasswordAt',
-  );
-
-  if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, 'This email is not found.');
-  }
-
-  if (!user.resetPasswordCode || !user.resetPasswordAt) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'Invalid request. Please try again.',
-    );
-  }
-
-  if (user.resetPasswordCode !== payload.code) {
-    throw new AppError(httpStatus.FORBIDDEN, 'The code is incorrect.');
-  }
-
-  const tenMinutesInMillis = 10 * 60 * 1000;
-  const codeExpirationTime =
-    new Date(user.resetPasswordAt).getTime() + tenMinutesInMillis;
-
-  if (Date.now() > codeExpirationTime) {
-    if (user?.resetPasswordAt || user?.resetPasswordCode) {
-      user.resetPasswordCode = undefined;
-      user.resetPasswordAt = undefined;
-      await user.save();
-    }
-    throw new AppError(httpStatus.FORBIDDEN, 'The code has been expired.');
-  }
-
+  await verifyResetCode(payload.email, payload.code);
   return 'Reset code is valid';
 };
 
 const resetPassword = async (payload: TResetPassword) => {
-  const user = await User.findOne({ email: payload?.email }).select(
-    '+password +resetPasswordCode +resetPasswordAt',
-  );
-  if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, 'This email is not found.');
-  }
-
-  if (!user?.resetPasswordCode || !user?.resetPasswordAt) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'Invalid request. Please try again',
-    );
-  }
-
-  if (user.resetPasswordCode !== payload.code) {
-    throw new AppError(httpStatus.FORBIDDEN, 'The code is incorrect.');
-  }
-  const tenMinutesInMillis = 10 * 60 * 1000;
-  const codeExpirationTime =
-    new Date(user.resetPasswordAt).getTime() + tenMinutesInMillis;
-  if (Date.now() > codeExpirationTime) {
-    if (user?.resetPasswordAt || user?.resetPasswordCode) {
-      await User.findByIdAndUpdate(user?._id, {
-        $unset: {
-          resetPasswordCode: 1,
-          resetPasswordAt: 1,
-        },
-      });
-    }
-    throw new AppError(httpStatus.FORBIDDEN, 'The code has been expired.');
-  }
+  const user = await verifyResetCode(payload?.email, payload.code);
 
   if (await User.isPasswordValid(payload.password, user.password)) {
     throw new AppError(
@@ -240,6 +268,7 @@ const resetPassword = async (payload: TResetPassword) => {
     $unset: {
       resetPasswordCode: 1,
       resetPasswordAt: 1,
+      resetPasswordAttempts: 1,
     },
     $set: {
       password: hashedNewPassword,
