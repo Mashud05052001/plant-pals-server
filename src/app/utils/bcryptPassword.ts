@@ -1,4 +1,6 @@
-import bcrypt from 'bcrypt';
+// bcryptjs: pure-JS bcrypt (no native build step), so it works on any Node
+// version Vercel uses. It reads/writes the same $2a$/$2b$ hashes as `bcrypt`.
+import bcrypt from 'bcryptjs';
 import config from '../config';
 
 const createHashedPassword = async (password: string) => {
