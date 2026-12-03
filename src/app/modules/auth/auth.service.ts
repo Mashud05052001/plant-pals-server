@@ -30,7 +30,7 @@ const RESET_CODE_VALID_MS = 10 * 60 * 1000; // code valid for 10 minutes
 const RESET_CODE_MAX_ATTEMPTS = 5; // wrong guesses allowed per code
 const RESET_CODE_RESEND_WAIT_MS = 60 * 1000; // 1 new code per minute
 
-const buildJwtPayload = (user: {
+export const buildJwtPayload = (user: {
   _id: unknown;
   name: string;
   email: string;
@@ -44,7 +44,7 @@ const buildJwtPayload = (user: {
   profilePicture: user.profilePicture || '',
 });
 
-const createTokens = (payload: TJwtPayload) => ({
+export const createTokens = (payload: TJwtPayload) => ({
   accessToken: jwtHelper.createJwtAccessToken(payload),
   refreshToken: jwtHelper.createJwtRefreshToken(payload),
 });
@@ -134,6 +134,14 @@ const loginUser = async (payload: TLoginUser) => {
     );
   }
 
+  // accounts created with Google/GitHub have no password yet
+  if (!user.password) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      'This account uses Google or GitHub login. Continue with that button, or set a password with "Forgot password".',
+    );
+  }
+
   if (
     payload?.password &&
     !(await User.isPasswordValid(payload.password, user.password))
@@ -149,19 +157,21 @@ const changePassword = async (
   user: TUserResponse,
   payload: TChangePassword,
 ) => {
-  if (
-    payload?.oldPassword &&
-    user?.password &&
-    !(await User.isPasswordValid(payload.oldPassword, user.password))
-  ) {
-    throw new AppError(httpStatus.FORBIDDEN, 'Incorrect old password');
-  }
-
-  if (payload?.newPassword === payload?.oldPassword) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'New password cannot be same with old one',
-    );
+  // Accounts that have a password must confirm it. Accounts created with
+  // Google/GitHub have none yet, so this sets their first password.
+  if (user?.password) {
+    if (!payload?.oldPassword) {
+      throw new AppError(httpStatus.BAD_REQUEST, 'Old password is required');
+    }
+    if (!(await User.isPasswordValid(payload.oldPassword, user.password))) {
+      throw new AppError(httpStatus.FORBIDDEN, 'Incorrect old password');
+    }
+    if (payload.newPassword === payload.oldPassword) {
+      throw new AppError(
+        httpStatus.FORBIDDEN,
+        'New password cannot be same with old one',
+      );
+    }
   }
 
   const hashedNewPassword = await bcryptHelper.createHashedPassword(
@@ -253,7 +263,10 @@ const checkResetCode = async (payload: TCheckResetCode) => {
 const resetPassword = async (payload: TResetPassword) => {
   const user = await verifyResetCode(payload?.email, payload.code);
 
-  if (await User.isPasswordValid(payload.password, user.password)) {
+  if (
+    user.password &&
+    (await User.isPasswordValid(payload.password, user.password))
+  ) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "That's your previous password. Please generate a new one.",

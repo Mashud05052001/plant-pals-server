@@ -32,10 +32,10 @@ const loginValidationSchema = z.object({
 
 const changePasswordValidationSchema = z.object({
   body: z.object({
-    oldPassword: z.string({
-      required_error: 'Old password is required',
-      invalid_type_error: 'Old password must be string',
-    }),
+    // not needed when a Google/GitHub account sets its first password
+    oldPassword: z
+      .string({ invalid_type_error: 'Old password must be string' })
+      .optional(),
     newPassword: z.string({
       required_error: 'New password is required',
       invalid_type_error: 'New password must be string',
@@ -109,7 +109,30 @@ const sendEmailValidationSchem = z.object({
   }),
 });
 
+const oauthUrlValidationSchema = z.object({
+  query: z.object({
+    redirectUri: z.string({ required_error: 'redirectUri is required' }).url(),
+    // random value the website checks when the user comes back (CSRF protection)
+    state: z
+      .string({ required_error: 'state is required' })
+      .min(16, 'state is too short')
+      .max(200, 'state is too long'),
+  }),
+});
+
+const oauthLoginValidationSchema = z.object({
+  body: z.object({
+    code: z
+      .string({ required_error: 'Authorization code is required' })
+      .min(1)
+      .max(2000),
+    redirectUri: z.string({ required_error: 'redirectUri is required' }).url(),
+  }),
+});
+
 export const AuthValidation = {
+  oauthUrlValidationSchema,
+  oauthLoginValidationSchema,
   registerValidationSchema,
   loginValidationSchema,
   changePasswordValidationSchema,

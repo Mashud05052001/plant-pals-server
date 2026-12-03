@@ -3,6 +3,7 @@ import { AuthController } from './auth.scontroller';
 import auth from '../../middleware/auth';
 import validateRequest, {
   validateRequestCookies,
+  validateRequestQuery,
 } from '../../middleware/validateRequest';
 import { AuthValidation } from './auth.validation';
 import { rateLimit } from '../../middleware/rateLimit';
@@ -73,6 +74,29 @@ router.post(
   }),
   validateRequest(AuthValidation.sendEmailValidationSchem),
   AuthController.sendContactEmail,
+);
+
+/*
+  Google / GitHub login
+  GET  /oauth/providers            which providers are set up
+  GET  /oauth/:provider/url        consent page URL (?redirectUri=&state=)
+  POST /oauth/:provider            { code, redirectUri } -> tokens
+*/
+router.get('/oauth/providers', AuthController.getOAuthProviders);
+router.get(
+  '/oauth/:provider/url',
+  validateRequestQuery(AuthValidation.oauthUrlValidationSchema),
+  AuthController.getOAuthUrl,
+);
+router.post(
+  '/oauth/:provider',
+  rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: 30,
+    message: 'Too many login attempts. Please try again in a few minutes.',
+  }),
+  validateRequest(AuthValidation.oauthLoginValidationSchema),
+  AuthController.oauthLogin,
 );
 
 export const AuthRoutes = router;

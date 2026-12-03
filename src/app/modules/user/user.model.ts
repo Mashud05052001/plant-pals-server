@@ -14,9 +14,21 @@ const userSchema = new Schema<TUser, TUserMethods>(
       required: true,
       unique: true,
     },
+    // accounts created with Google/GitHub have no password until they set one
     password: {
       type: String,
-      required: true,
+      select: 0,
+    },
+    // linked social logins (provider + the user's id at that provider)
+    authProviders: {
+      type: [
+        {
+          _id: false,
+          provider: { type: String, enum: ['google', 'github'], required: true },
+          providerId: { type: String, required: true },
+        },
+      ],
+      default: [],
       select: 0,
     },
     bio: {
@@ -83,7 +95,7 @@ const userSchema = new Schema<TUser, TUserMethods>(
 userSchema.pre('save', async function (next) {
   // only hash when the password was set/changed; otherwise every save() re-hashes
   // (or crashes when the password field wasn't selected)
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password') || !this.password) return next();
   const hashedPassword = await bcryptHelper.createHashedPassword(this.password);
   this.password = hashedPassword;
   next();

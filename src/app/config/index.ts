@@ -33,6 +33,11 @@ export default {
   aamarpay_signature_id: process.env.AAMARPAY_SIGNATURE_ID,
   aamarpay_url: process.env.AAMARPAY_URL,
   aamarpay_verify_url: process.env.AAMARPAY_VERIFY_URL,
+  // Social login (leave empty to hide that button on the website)
+  google_client_id: process.env.GOOGLE_CLIENT_ID,
+  google_client_secret: process.env.GOOGLE_CLIENT_SECRET,
+  github_client_id: process.env.GITHUB_CLIENT_ID,
+  github_client_secret: process.env.GITHUB_CLIENT_SECRET,
   // meilisearch_host: process.env.MEILISEARCH_HOST,
   // meilisearch_master_key: process.env.MEILISEARCH_MASTER_KEY,
 };

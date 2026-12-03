@@ -2,6 +2,7 @@ import httpStatus from 'http-status';
 
 import catchAsync from '../../utils/catchAsync';
 import { AuthService } from './auth.service';
+import { OAuthService } from './oauth.service';
 import sendResponse from '../../utils/sendResponse';
 
 const registerUser = catchAsync(async (req, res) => {
@@ -95,7 +96,50 @@ const sendContactEmail = catchAsync(async (req, res) => {
   });
 });
 
+// Which social login buttons the website should show
+const getOAuthProviders = catchAsync(async (_req, res) => {
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Login providers retrieved successfully',
+    data: OAuthService.getProviders(),
+  });
+});
+
+// The provider's consent page the browser is sent to
+const getOAuthUrl = catchAsync(async (req, res) => {
+  const url = OAuthService.getAuthorizationUrl(
+    req.params.provider,
+    String(req.query.redirectUri),
+    String(req.query.state),
+  );
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'Login URL created successfully',
+    data: { url },
+  });
+});
+
+// Exchange the provider's one-time code for Plant Pals tokens
+const oauthLogin = catchAsync(async (req, res) => {
+  const result = await OAuthService.loginWithCode(
+    req.params.provider,
+    req.body.code,
+    req.body.redirectUri,
+  );
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: 'User logged in successfully',
+    data: result,
+  });
+});
+
 export const AuthController = {
+  getOAuthProviders,
+  getOAuthUrl,
+  oauthLogin,
   registerUser,
   loginUser,
   changePassword,

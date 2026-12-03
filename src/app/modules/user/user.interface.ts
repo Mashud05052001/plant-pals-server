@@ -3,7 +3,7 @@ import { Model, ObjectId, Types } from 'mongoose';
 export type TUserRoles = 'USER' | 'ADMIN';
 
 export type TChangePassword = {
-  oldPassword: string;
+  oldPassword?: string;
   newPassword: string;
 };
 
@@ -30,10 +30,19 @@ export type TUserResponse = {
   updatedAt: Date;
 } & TUser;
 
+export type TAuthProviderName = 'google' | 'github';
+
+export type TAuthProvider = {
+  provider: TAuthProviderName;
+  providerId: string;
+};
+
 export type TUser = {
   name: string;
   email: string;
+  // missing for accounts created with Google/GitHub until a password is set
   password: string;
+  authProviders?: TAuthProvider[];
   bio?: string;
   role: TUserRoles;
   profilePicture?: string;

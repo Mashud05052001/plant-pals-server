@@ -28,4 +28,12 @@ export const validateRequestCookies = (schema: AnyZodObject) => {
   });
 };
 
+// Validates the URL query string (?a=b)
+export const validateRequestQuery = (schema: AnyZodObject) => {
+  return catchAsync(async (req, res, next) => {
+    await schema.parseAsync({ query: req.query });
+    next();
+  });
+};
+
 export default validateRequest;

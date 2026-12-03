@@ -217,7 +217,8 @@ const getSingleUser = async (userId: string, viewer?: TUserResponse) => {
     .populate({
       path: 'myPosts',
       // premium posts only for the owner, admins and active verified members
-      match: isSelf || canSeePremium(viewer) ? {} : { isPremium: { $ne: true } },
+      match:
+        isSelf || canSeePremium(viewer) ? {} : { isPremium: { $ne: true } },
       populate: {
         path: 'category',
       },
@@ -278,7 +279,16 @@ const getMe = async (dbUser: TUserResponse, query: Record<string, unknown>) => {
 
   // Execute the query
   const userInfo = await userQuery;
-  return userInfo;
+  if (!userInfo) return userInfo;
+  // accounts made with Google/GitHub have no password until they set one;
+  // the website shows "Set password" instead of "Change password" for them
+  const hasPassword = Boolean(
+    await User.exists({
+      _id: dbUser?._id,
+      password: { $exists: true, $nin: [null, ''] },
+    }),
+  );
+  return { ...userInfo.toJSON(), hasPassword };
 };
 
 const updateMe = async (dbUser: TUserResponse, payload: TUpdateUserData) => {
@@ -397,7 +407,10 @@ const deleteUser = async (dbUser: TUserResponse, userId: string) => {
     );
   }
   if (dbUser?.role === 'USER' && dbUser?._id.toString() !== userId) {
-    throw new AppError(httpStatus.UNAUTHORIZED, "You can't delete another user");
+    throw new AppError(
+      httpStatus.UNAUTHORIZED,
+      "You can't delete another user",
+    );
   }
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const session = await mongoose.startSession();

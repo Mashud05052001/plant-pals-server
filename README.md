@@ -126,6 +126,12 @@ AAMARPAY_STORE_ID=aamarpaytest
 AAMARPAY_SIGNATURE_ID=dbb74894e82415a2f7ff0ec3a97e4183
 AAMARPAY_URL=https://sandbox.aamarpay.com/jsonpost.php
 AAMARPAY_VERIFY_URL=https://sandbox.aamarpay.com/api/v1/trxcheck/request.php
+
+# ── Social login (optional — leave empty to hide the button) ──
+GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<secret>
+GITHUB_CLIENT_ID=<id>
+GITHUB_CLIENT_SECRET=<secret>
 ```
 
 | Variable | Required | What it's for |
@@ -143,6 +149,8 @@ AAMARPAY_VERIFY_URL=https://sandbox.aamarpay.com/api/v1/trxcheck/request.php
 | `SENDER_EMAIL` / `SENDER_APP_PASS` | ✔ | Gmail account + App Password used to send emails |
 | `CONTACT_US_EMAIL` | – | Inbox for the Contact Us form (falls back to `SENDER_EMAIL`) |
 | `AAMARPAY_*` | ✔ | aamarPay store credentials and endpoints |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | – | "Continue with Google". The website hides the button when these are empty |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | – | "Continue with GitHub". Same as above |
 
 > Tip: generate JWT secrets with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
@@ -303,6 +311,9 @@ List endpoints with pagination return `data: { data: [...], meta: {...} }`:
 | POST | `/check-reset-code` | Public | Check that a reset code is valid |
 | POST | `/reset-password` | Public | Set a new password with the code |
 | POST | `/send-contact-email` | Public · **5 per hour per IP** | Send a Contact Us message to the site inbox |
+| GET | `/oauth/providers` | Public | Which social logins are set up: `{ "google": true, "github": false }` |
+| GET | `/oauth/:provider/url` | Public | Consent-page URL for `google` / `github` (`?redirectUri=&state=`) |
+| POST | `/oauth/:provider` | Public · 30 per 10 min per IP | Swap the provider's one-time `code` for Plant Pals tokens |
 
 <details>
 <summary><b>Request / response examples</b></summary>
@@ -327,6 +338,7 @@ The access token payload contains `email`, `role`, `name`, `profilePicture` and 
 ```json
 { "oldPassword": "secret123", "newPassword": "evenMoreSecret456" }
 ```
+Accounts created with Google/GitHub have no password yet. They send only `newPassword` to set their first one. `GET /users/me` returns `hasPassword` so the website knows which form to show.
 
 **POST `/auth/refresh-token`** — no body; requires the `refreshToken` cookie. Returns `{ "accessToken": "…" }`.
 
@@ -351,6 +363,48 @@ Emails a 6-digit code. The code is valid for **10 minutes**, allows **5 wrong at
 { "userName": "Rafi", "userEmail": "rafi@example.com", "message": "Hi! I have a question about…" }
 ```
 Name 3–100 characters, message 3–3000. The message always goes to `CONTACT_US_EMAIL`; any recipient field sent by the client is ignored.
+</details>
+
+<details>
+<summary><b>Google / GitHub login</b></summary>
+
+The authorization-code flow. Client secrets never leave the server.
+
+```
+Website                          API                               Google / GitHub
+  │ GET /oauth/google/url ───────▶ │ checks redirectUri               │
+  │ ◀──────── { url } ──────────── │                                  │
+  │ browser → consent page ───────────────────────────────────────────▶ │
+  │ ◀──── back to <site>/api/auth/oauth/google/callback?code&state ─── │
+  │ checks state (cookie)          │                                  │
+  │ POST /oauth/google {code,…} ─▶ │ code → access token ────────────▶ │
+  │                                │ ◀──── verified email + profile ── │
+  │ ◀── { accessToken, refreshToken } (find / link / create account)   │
+```
+
+**Request formats**
+```json
+// GET /auth/oauth/google/url?redirectUri=https://plant-pals-client.vercel.app/api/auth/oauth/google/callback&state=<random 16-200 chars>
+// POST /auth/oauth/google
+{ "code": "<code from provider>", "redirectUri": "https://plant-pals-client.vercel.app/api/auth/oauth/google/callback" }
+```
+
+**Rules**
+- `redirectUri` must be `<an origin in FRONTEND_URL>/api/auth/oauth/<provider>/callback`; anything else is rejected.
+- The provider must report a **verified email**. For GitHub, the primary verified address is used.
+- **Same provider account again** → logs into the same Plant Pals account.
+- **Email already registered** → the provider is linked to that account. The password still works, and an empty avatar is filled from the provider. A second, different account from the same provider can't be linked to one email.
+- **New email** → a `USER` account is created with the provider's name and avatar, and no password. Email/password login tells such users to use the button, or set a password with "Forgot password" or "Set password" in their profile.
+- Provider IDs (`authProviders`) are never returned by the API.
+
+**Setting up the providers**
+1. **Google:** [Google Cloud Console](https://console.cloud.google.com/) → *APIs & Services* → *OAuth consent screen*, then *Credentials* → *Create OAuth client ID* (Web application). Authorized redirect URIs:
+   - `http://localhost:3000/api/auth/oauth/google/callback`
+   - `https://plant-pals-client.vercel.app/api/auth/oauth/google/callback`
+2. **GitHub:** *Settings* → *Developer settings* → *OAuth Apps* → *New OAuth App*. A GitHub OAuth app has **one** callback URL, so make one app for local and one for live:
+   - Homepage URL: your site
+   - Callback URL: `<site>/api/auth/oauth/github/callback`
+3. Put the IDs and secrets in the server's `.env` (and in Vercel), and restart or redeploy. The buttons appear within 5 minutes.
 </details>
 
 ---
@@ -552,6 +606,7 @@ Unpaid payment records older than **1 hour** are cleaned up automatically.
 | Categories | Unique ignoring letter case; can't be deleted while posts use them |
 | Contact form | Max 5 messages per IP per hour; always delivered to the site inbox |
 | Password reset | 6-digit code, 10 minutes, 5 attempts, 1 new code per minute |
+| Social login | Verified email required; links to an existing account with the same email; new accounts start without a password |
 
 ---
 
